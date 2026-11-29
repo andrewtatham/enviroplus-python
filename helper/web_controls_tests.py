@@ -22,6 +22,19 @@ class FakeHeating(object):
     def resume_heating(self):
         self.stopped = False
 
+    until = None
+
+    def start_session(self, hours):
+        if type(hours) is not int:
+            raise ValueError('Choose up to 12 hours')
+        self.until = hours
+
+    def stop_session(self):
+        self.until = None
+
+    def session_status(self):
+        return {'until': self.until, 'on_below': 22.0}
+
 
 class WebControlsTestCase(unittest.TestCase):
     def setUp(self):
@@ -58,6 +71,18 @@ class WebControlsTestCase(unittest.TestCase):
         self.assertEqual((samples[0]['v'], samples[-1]['v']), (5, 164))
         self.assertEqual([s['v'] for s in series['light']], [12.5])
         self.assertEqual(series['noise'], [])
+
+    def test_start_and_stop_session(self):
+        heating = FakeHeating()
+        self.serve(heating)
+        status, body = self.request('/api/session', {'hours': 3})
+        self.assertEqual((status, body['session']['until']), (200, 3))
+        status, body = self.request('/api/session', {'hours': 0})
+        self.assertEqual((status, body['session']['until']), (200, None))
+        for bad in (None, False, '2'):
+            self.assertEqual(self.request('/api/session', {'hours': bad})[0], 400)
+        self.serve(None)
+        self.assertEqual(self.request('/api/session', {'hours': 1})[0], 503)
 
     def test_restart_and_shutdown_stop_the_heater_first(self):
         for action in ('restart', 'shutdown'):

@@ -25,11 +25,14 @@
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
   #today { font-weight: 600; }
   #today.holiday { border-color: var(--on); color: var(--on); }
-  button, input { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
+  #session.active { border-color: var(--accent); }
+  #sessionText { margin: 0 0 10px; }
+  .session { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, input, select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
                   border-radius: 9px; padding: 8px 12px; min-width: 0; }
   button { cursor: pointer; }
   button:hover { border-color: var(--accent); }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
   form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -60,6 +63,18 @@
   <h1>Heater</h1>
   <div id="today" class="card">Loading…</div>
   <div id="err" role="alert" hidden></div>
+
+  <div id="sessionBlock" hidden>
+    <h2>Manual session</h2>
+    <div id="session" class="card">
+      <p id="sessionText" role="status"></p>
+      <div class="session">
+        <select id="hours" aria-label="Number of hours"></select>
+        <button type="button" id="startSession" class="primary"></button>
+        <button type="button" id="stopSession">Stop</button>
+      </div>
+    </div>
+  </div>
 
   <div id="charts"></div>
 
@@ -148,6 +163,21 @@ function render() {
   }
   $("#past").replaceChildren(...past.map(item));
   $("#pastBlock").hidden = !past.length;
+  renderSession();
+}
+
+function renderSession() {
+  const session = state.session;
+  $("#sessionBlock").hidden = !session;
+  if (!session) return;
+  const active = session.until !== null;
+  const target = session.on_below === null ? "" : ` The heater comes on below ${session.on_below} °C.`;
+  $("#session").classList.toggle("active", active);
+  $("#sessionText").textContent = (active
+    ? `Manual session until ${clock(session.until)}.`
+    : "Heat for a set time, whatever the schedule says.") + target;
+  $("#startSession").textContent = active ? "Restart timer" : "Start heating";
+  $("#stopSession").hidden = !active;
 }
 
 async function send(path, body) {
@@ -174,6 +204,10 @@ function quick(day) {
 }
 $("#addToday").onclick = () => state && quick(state.today);
 $("#addTomorrow").onclick = () => state && quick(nextDay(state.today));
+for (let h = 1; h <= 12; h++) $("#hours").add(new Option(h === 1 ? "1 hour" : `${h} hours`, h));
+$("#hours").value = 2;
+$("#startSession").onclick = () => send("/api/session", { hours: Number($("#hours").value) });
+$("#stopSession").onclick = () => send("/api/session", { hours: 0 });
 $("#from").onchange = () => { $("#to").min = $("#from").value; };
 $("#form").onreset = () => { $("#to").min = ""; };
 

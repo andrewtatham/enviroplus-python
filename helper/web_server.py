@@ -33,9 +33,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _state(self):
         today = datetime.date.today()
+        heating = self.server.heating
         return {'today': today.isoformat(),
                 'on_holiday': holiday_store.is_holiday(today),
-                'holidays': holiday_store.load()}
+                'holidays': holiday_store.load(),
+                'session': None if heating is None else heating.session_status()}
 
     def do_GET(self):
         path = self.path.split('?')[0]
@@ -69,6 +71,22 @@ class Handler(BaseHTTPRequestHandler):
         logging.info('web: {} requested'.format(action))
         self._send(200, {'ok': True})
 
+    def _session(self, data):
+        """{"hours": n} starts a timed heating session; {"hours": 0} stops it."""
+        heating = self.server.heating
+        if heating is None:
+            return self._send(503, {'error': 'Not available'})
+        hours = data.get('hours')
+        try:
+            if hours == 0 and hours is not False:
+                heating.stop_session()
+            else:
+                heating.start_session(hours)
+        except ValueError as exc:
+            return self._send(400, {'error': str(exc)})
+        logging.info('web: timed session set to {} hours'.format(hours))
+        self._send(200, self._state())
+
     def do_POST(self):
         # Requiring a JSON content type stops other websites posting forms here.
         if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
@@ -86,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         if path == '/api/power':
             return self._power(data)
+        if path == '/api/session':
+            return self._session(data)
         try:
             if path == '/api/add':
                 holiday = holiday_store.add(data.get('from'), data.get('to'), data.get('note'))
@@ -108,8 +128,9 @@ def start(port=8080, heating=None):
     """Serve in a background thread. Returns None if the port is unavailable,
     because heater control matters more than the web page.
 
-    heating provides stop_heating() and resume_heating(); without it the restart
-    and shut down requests are refused."""
+    heating is the MyScheduler (stop_heating, resume_heating, start_session,
+    stop_session, session_status); without it the session, restart and shut down
+    requests are refused."""
     try:
         server = ThreadingHTTPServer(('0.0.0.0', port), Handler)
     except OSError as exc:

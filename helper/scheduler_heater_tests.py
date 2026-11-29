@@ -193,6 +193,92 @@ class HeaterScenarioTestCase(unittest.TestCase):
         s._kasa.switch_off = unreachable
         self.assertFalse(s.stop_heating())
 
+    # ---- timed sessions (asked for in the web UI) ----
+
+    def timed(self, hours, now=None, **kwargs):
+        s = self.make(self.SAT_FC, **kwargs)
+        sched.datetime = FakeDatetimeModule(now or self.sat(10))
+        s.start_session(hours)
+        return s
+
+    def test_timed_session_heats_outside_window_and_on_holiday(self):
+        self.holidays = {datetime.date(2026, 11, 14)}
+        s = self.timed(3)
+        self.assertEqual(self.tick(s, self.sat(10, 1), 18.0), ["on"])
+
+    def test_timed_session_holds_temperature_instead_of_ending(self):
+        s = self.timed(3)
+        self.tick(s, self.sat(10, 1), 18.0)
+        self.assertEqual(self.tick(s, self.sat(10, 2), 24.5), ["off"])
+        self.assertEqual(self.tick(s, self.sat(10, 3), 20.0), [])
+        self.assertEqual(self.tick(s, self.sat(10, 4), 20.0), ["on"])
+
+    def test_timed_session_applies_duty_cycle(self):
+        s = self.timed(3, heater_on=True, on_for=10)
+        self.assertEqual(self.tick(s, self.sat(10, 1), 20.0), ["off"])
+        self.assertEqual(self.tick(s, self.sat(10, 2), 20.0), [])
+        self.assertEqual(self.tick(s, self.sat(10, 3), 20.0), ["on"])
+
+    def test_timed_session_lasts_longer_than_manual_cap_then_switches_off(self):
+        s = self.timed(3)
+        self.tick(s, self.sat(10, 1), 18.0)
+        s.heater_on_for = 0
+        self.assertEqual(self.tick(s, self.sat(12, 59), 18.0), ["on"])
+        self.assertEqual(self.tick(s, self.sat(13), 18.0), ["off"])
+        self.assertIsNone(s.session_status()['until'])
+        self.assertEqual(self.tick(s, self.sat(13, 1), 18.0), [])
+        self.assertEqual(self.tick(s, self.sat(13, 2), 18.0), [])
+
+    def test_timed_session_stop_switches_off(self):
+        s = self.timed(3)
+        self.tick(s, self.sat(10, 1), 18.0)
+        s.stop_session()
+        self.assertEqual(self.tick(s, self.sat(10, 2), 18.0), ["off"])
+        self.assertEqual(self.tick(s, self.sat(10, 4), 18.0), [])
+
+    def test_timed_session_ends_when_user_switches_off(self):
+        for on_ticks in (1, 3):
+            s = self.timed(3)
+            for minute in range(1, 1 + on_ticks):
+                self.tick(s, self.sat(10, minute), 18.0)
+            s._kasa._on = False                       # user presses the switch
+            self.assertEqual(self.tick(s, self.sat(10, 10), 18.0), [])
+            self.assertEqual(self.tick(s, self.sat(10, 11), 18.0), [])
+            self.assertIsNone(s.session_status()['until'])
+            self.assertEqual(self.tick(s, self.sat(10, 12), 18.0), [])
+
+    def test_timed_session_survives_one_missed_reading(self):
+        s = self.timed(3)
+        self.tick(s, self.sat(10, 1), 18.0)
+        s._kasa._on = False                           # plug not found for one check
+        self.tick(s, self.sat(10, 2), 18.0)
+        s._kasa._on = True
+        self.tick(s, self.sat(10, 3), 18.0)
+        self.assertIsNotNone(s.session_status()['until'])
+
+    def test_timed_session_continues_past_end_of_workday(self):
+        fri = datetime.date(2026, 11, 13)
+        s = self.make(forecast(5.6, -1.9, fri))
+        sched.datetime = FakeDatetimeModule(datetime.datetime(2026, 11, 13, 16, 0))
+        s.start_session(2)
+        self.tick(s, datetime.datetime(2026, 11, 13, 16, 40), 18.0)
+        s.heater_on_for = 0
+        self.assertEqual(self.tick(s, datetime.datetime(2026, 11, 13, 17, 30), 18.0), ["on"])
+        self.assertEqual(self.tick(s, datetime.datetime(2026, 11, 13, 18, 0), 18.0), ["off"])
+
+    def test_timed_session_ending_in_window_leaves_normal_heating(self):
+        s = self.make(forecast(5.6, -1.9, self.TODAY))
+        sched.datetime = FakeDatetimeModule(datetime.datetime(2026, 11, 13, 8, 30))
+        s.start_session(1)
+        self.tick(s, self.FRI_0930 - datetime.timedelta(minutes=1), 18.0)
+        self.assertEqual(self.tick(s, self.FRI_0930, 18.0), ["on"])
+
+    def test_timed_session_rejects_bad_hours(self):
+        s = self.make(None)
+        for hours in (0, -1, 13, None, "2", True, float("nan")):
+            with self.assertRaises(ValueError):
+                s.start_session(hours)
+
     # ---- manual sessions (heater switched on by hand outside the heating window) ----
 
     def sat(self, h, m=0):

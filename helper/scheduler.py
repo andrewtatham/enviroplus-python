@@ -45,6 +45,10 @@ heater_trigger = every_minute
 # A "manual session" is the heater being switched on by hand outside the heating
 # window. The scheduler then applies the duty cycle to it, up to this long.
 MANUAL_SESSION_MAX = datetime.timedelta(hours=2)
+
+# A "timed session" is asked for in the web UI, for a chosen number of hours
+TIMED_SESSION_MAX_HOURS = 12
+
 lights_trigger = every_minute
 # Half a minute away from the heater job, as recording noise takes a moment
 ambient_trigger = CronTrigger(second=30)
@@ -67,6 +71,13 @@ class MyScheduler:
     _manual_started = None      # when the current manual session began, else None
     _manual_resting = False     # True while the scheduler has forced a duty-cycle rest
     _scheduler_on = False       # True if the scheduler itself last switched the heater on
+
+    # Timed-session state (see _update_timed_session)
+    _timed_until = None         # when the timed session ends, else None
+    _timed_stopped = False      # True when it has been stopped but the heater not yet dealt with
+    _timed_expect_on = False    # True while the session believes the heater is on
+    _timed_off_ticks = 0        # minutes running that it has unexpectedly been off
+    _on_below = None            # the latest target, for the web UI
 
     # Set while the Pi is restarting or shutting down (see stop_heating)
     _powering_off = False
@@ -133,6 +144,7 @@ class MyScheduler:
         shutdown. Returns False if the heater could not be switched off."""
         with self._heater_lock:
             self._powering_off = True
+            self._timed_until = None
             try:
                 return bool(self._kasa.switch_off())
             except Exception as exc:
@@ -141,6 +153,34 @@ class MyScheduler:
 
     def resume_heating(self):
         self._powering_off = False
+
+    def start_session(self, hours):
+        """Heat for the given number of hours from now, replacing any timed
+        session already running. Takes effect at the next heater check."""
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) \
+                or not 0 < hours <= TIMED_SESSION_MAX_HOURS:
+            raise ValueError('Choose up to {} hours'.format(TIMED_SESSION_MAX_HOURS))
+        with self._heater_lock:
+            self._timed_until = datetime.datetime.now() + datetime.timedelta(hours=hours)
+            self._timed_stopped = False
+            self._timed_expect_on = False
+            self._timed_off_ticks = 0
+            logging.info('Timed session until {}'.format(self._timed_until))
+
+    def stop_session(self):
+        with self._heater_lock:
+            if self._timed_until is not None:
+                self._timed_until = None
+                self._timed_stopped = True
+                logging.info('Timed session stopped')
+
+    def session_status(self):
+        """For the web UI. Does not wait for a heater check in progress."""
+        until = self._timed_until
+        if until is not None and until <= datetime.datetime.now():
+            until = None
+        return {'until': None if until is None else int(until.timestamp()),
+                'on_below': self._on_below}
 
     def _manage_heater(self):
         with self._heater_lock:
@@ -273,16 +313,30 @@ class MyScheduler:
 
         logging.info('forecast allows heat: {}'.format(forecast_allows_heat))
 
-        manual_active, manual_force_off = self._update_manual_session(
-            now, is_on, heating_window, temperature, off_above)
+        self._on_below = on_below
+        timed_active, timed_force_off = self._update_timed_session(now, is_on, heating_window)
+        if timed_active or timed_force_off:
+            # The timed session replaces any session started by hand.
+            self._end_manual_session('timed session')
+            manual_active, manual_force_off = False, False
+        else:
+            manual_active, manual_force_off = self._update_manual_session(
+                now, is_on, heating_window, temperature, off_above)
 
         # A holiday added while the scheduler's own run is on stops that run.
-        holiday_stop = on_holiday and is_on and self._scheduler_on and not manual_active
+        holiday_stop = on_holiday and is_on and self._scheduler_on \
+            and not manual_active and not timed_active
 
-        # In a manual session the user asked for heat, so the forecast gate does not apply.
-        controlling = heating_window or manual_active
-        cooler_thx = temperature > off_above             or (controlling and self.heater_on_for > duty_cycle)             or manual_force_off             or holiday_stop
-        warmer_plz = (heating_window and temperature < on_below and forecast_allows_heat)             or (manual_active and temperature < on_below)
+        # In either kind of session the user asked for heat, so the forecast gate does not apply.
+        controlling = heating_window or manual_active or timed_active
+        cooler_thx = temperature > off_above \
+            or (controlling and self.heater_on_for > duty_cycle) \
+            or manual_force_off or timed_force_off or holiday_stop
+        warmer_plz = (heating_window and temperature < on_below and forecast_allows_heat) \
+            or ((manual_active or timed_active) and temperature < on_below)
+        # Wait a minute before overriding what may be someone switching the heater off.
+        if timed_active and self._timed_off_ticks:
+            warmer_plz = False
 
         if cooler_thx:
             logging.info('cooler_thx')
@@ -300,13 +354,45 @@ class MyScheduler:
             self._kasa.switch_on()
             self._scheduler_on = True
             self._manual_resting = False
+            self._timed_expect_on = True
         elif cooler_thx:
             logging.info('Switching heater off')
             self._kasa.switch_off()
             self._scheduler_on = False
+            self._timed_expect_on = False
             # A duty-cycle rest inside a manual session is expected to be followed by
             # the heater being off, which must not look like the user switching it off.
             self._manual_resting = manual_active and not manual_force_off and temperature <= off_above
+
+    def _update_timed_session(self, now, is_on, heating_window):
+        """Track a timed session. Returns (active, force_off).
+
+        Unlike a session started by hand it keeps holding the temperature until
+        its time is up, including outside the heating window and on holidays. It
+        also ends if it is stopped, or the heater is found switched off two checks
+        running when the session left it on. When it ends the heater is switched
+        off, unless the heating window is open (the normal logic takes over).
+        """
+        if self._timed_stopped:
+            self._timed_stopped = False
+            return False, not heating_window
+        if self._timed_until is None:
+            return False, False
+        if now >= self._timed_until:
+            logging.info('Timed session ended: time is up')
+            self._timed_until = None
+            return False, not heating_window
+        if is_on:
+            self._timed_expect_on = True
+            self._timed_off_ticks = 0
+        elif self._timed_expect_on:
+            self._timed_off_ticks += 1
+            self.switch_on = False
+            if self._timed_off_ticks >= 2:
+                logging.info('Timed session ended: heater switched off by user')
+                self._timed_until = None
+                return False, False
+        return True, False
 
     def _update_manual_session(self, now, is_on, heating_window, temperature, off_above):
         """Track a manual session. Returns (active, force_off).
