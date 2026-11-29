@@ -76,6 +76,11 @@ class EnviroWrapper:
         for v in self.variables:
             self.values[v] = [1] * self.WIDTH
 
+        # Carry the temperature graph over a restart
+        saved = [s["v"] for s in history.samples()["temperature"]][-self.WIDTH:]
+        if saved:
+            self.values["temperature"] = [saved[0]] * (self.WIDTH - len(saved)) + saved
+
         self.cpu_temps = [get_cpu_temperature()] * 5
 
     # Displays data and text on the 0.96" LCD

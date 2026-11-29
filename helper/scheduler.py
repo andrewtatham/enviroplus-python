@@ -7,7 +7,9 @@ from astral import Astral
 
 from helper import colour_helper
 from helper import heating_rules
+from helper import history
 from helper import holiday_store
+from helper import session_store
 from helper import weather_helper
 from helper.bank_holiday_helper import get_is_bank_holiday
 from helper.enviro_helper import EnviroWrapper
@@ -90,6 +92,8 @@ class MyScheduler:
         self._kasa = KasaWrapper()
         self._bright = 0
         self._today_forecast = None
+        self._timed_until = session_store.load(
+            datetime.datetime.now(), datetime.timedelta(hours=TIMED_SESSION_MAX_HOURS))
         self._init()
 
         self.heater_on_for = 0
@@ -134,6 +138,7 @@ class MyScheduler:
 
     def _record_ambient(self):
         self._enviro.record_ambient()
+        history.save()
 
     def _manage_lights(self):
         if self._hue.is_on:
@@ -144,7 +149,6 @@ class MyScheduler:
         shutdown. Returns False if the heater could not be switched off."""
         with self._heater_lock:
             self._powering_off = True
-            self._timed_until = None
             try:
                 return bool(self._kasa.switch_off())
             except Exception as exc:
@@ -165,14 +169,14 @@ class MyScheduler:
             self._timed_stopped = False
             self._timed_expect_on = False
             self._timed_off_ticks = 0
+            session_store.save(self._timed_until)
             logging.info('Timed session until {}'.format(self._timed_until))
 
     def stop_session(self):
         with self._heater_lock:
             if self._timed_until is not None:
-                self._timed_until = None
                 self._timed_stopped = True
-                logging.info('Timed session stopped')
+                self._end_timed_session('stopped')
 
     def session_status(self):
         """For the web UI. Does not wait for a heater check in progress."""
@@ -379,8 +383,7 @@ class MyScheduler:
         if self._timed_until is None:
             return False, False
         if now >= self._timed_until:
-            logging.info('Timed session ended: time is up')
-            self._timed_until = None
+            self._end_timed_session('time is up')
             return False, not heating_window
         if is_on:
             self._timed_expect_on = True
@@ -389,10 +392,14 @@ class MyScheduler:
             self._timed_off_ticks += 1
             self.switch_on = False
             if self._timed_off_ticks >= 2:
-                logging.info('Timed session ended: heater switched off by user')
-                self._timed_until = None
+                self._end_timed_session('heater switched off by user')
                 return False, False
         return True, False
+
+    def _end_timed_session(self, reason):
+        logging.info('Timed session ended: {}'.format(reason))
+        self._timed_until = None
+        session_store.save(None)
 
     def _update_manual_session(self, now, is_on, heating_window, temperature, off_above):
         """Track a manual session. Returns (active, force_off).

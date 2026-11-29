@@ -23,3 +23,7 @@ library/debian/
 helper/config.json
 holidays.json
 holidays.json.tmp
+history.json
+history.json.tmp
+timed_session.json
+timed_session.json.tmp

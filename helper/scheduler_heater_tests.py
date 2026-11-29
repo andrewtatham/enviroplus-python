@@ -73,11 +73,15 @@ class HeaterScenarioTestCase(unittest.TestCase):
         self._orig_holiday = sched.holiday_store.is_holiday
         self.holidays = set()
         sched.holiday_store.is_holiday = lambda now: now.date() in self.holidays
+        self._orig_save = sched.session_store.save
+        self.saved_sessions = []
+        sched.session_store.save = self.saved_sessions.append
 
     def tearDown(self):
         sched.datetime = self._orig_dt
         sched.get_is_bank_holiday = self._orig_bh
         sched.holiday_store.is_holiday = self._orig_holiday
+        sched.session_store.save = self._orig_save
 
     def make(self, fc, heater_on=False, on_for=0):
         s = sched.MyScheduler.__new__(sched.MyScheduler)
@@ -272,6 +276,18 @@ class HeaterScenarioTestCase(unittest.TestCase):
         s.start_session(1)
         self.tick(s, self.FRI_0930 - datetime.timedelta(minutes=1), 18.0)
         self.assertEqual(self.tick(s, self.FRI_0930, 18.0), ["on"])
+
+    def test_timed_session_is_saved_and_cleared(self):
+        s = self.timed(1)
+        self.tick(s, self.sat(11), 18.0)
+        self.assertEqual(self.saved_sessions, [self.sat(11), None])
+
+    def test_power_off_keeps_the_saved_session(self):
+        s = self.timed(1)
+        s._kasa.switch_off = lambda: True
+        s.stop_heating()
+        self.assertEqual(self.saved_sessions, [self.sat(11)])
+        self.assertEqual(s._timed_until, self.sat(11))
 
     def test_timed_session_rejects_bad_hours(self):
         s = self.make(None)
