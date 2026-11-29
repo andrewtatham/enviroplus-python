@@ -49,4 +49,4 @@ def describe(on, temperature, on_below, off_above,
         return 'Heater off: duty cycle rest ({}). {}'.format(context, then)
     if temperature < on_below:
         return 'Heater off: coming on shortly ({}).'.format(context)
-    return 'Heater off: warm enough for now ({}). {}'.format(context, on_at)
+    return 'Heater off: reached target temperature ({}). {}'.format(context, on_at)
