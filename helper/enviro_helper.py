@@ -33,6 +33,10 @@ class EnviroWrapper:
 
         # BME280 temperature/pressure/humidity sensor
         self.bme280 = BME280()
+        # The first read sets the sensor up and returns placeholder values, as no
+        # measurement has finished yet. Discard it and give the sensor time.
+        self.bme280.get_temperature()
+        time.sleep(1)
 
         # Create ST7735 LCD display class. The display is optional: the heater and
         # lights only need the sensors, so carry on without it if it can't start.
