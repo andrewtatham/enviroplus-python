@@ -35,6 +35,9 @@ class FakeHeating(object):
     def session_status(self):
         return {'until': self.until, 'on_below': 22.0}
 
+    def heater_status(self):
+        return {'on': False, 'text': 'Heater off: weekend.', 'at': 1, 'stale': False}
+
 
 class WebControlsTestCase(unittest.TestCase):
     def setUp(self):
@@ -77,6 +80,7 @@ class WebControlsTestCase(unittest.TestCase):
         self.serve(heating)
         status, body = self.request('/api/session', {'hours': 3})
         self.assertEqual((status, body['session']['until']), (200, 3))
+        self.assertEqual(self.request('/api/state')[1]['heater']['text'], 'Heater off: weekend.')
         status, body = self.request('/api/session', {'hours': 0})
         self.assertEqual((status, body['session']['until']), (200, None))
         for bad in (None, False, '2'):

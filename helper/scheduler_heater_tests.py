@@ -197,6 +197,79 @@ class HeaterScenarioTestCase(unittest.TestCase):
         s._kasa.switch_off = unreachable
         self.assertFalse(s.stop_heating())
 
+    # ---- status message ----
+
+    def status(self, s):
+        return s.heater_status()['text']
+
+    def test_status_before_first_check(self):
+        self.assertIn('Waiting', self.status(self.make(None)))
+
+    def test_status_follows_duty_cycle(self):
+        s = self.make(forecast(5.6, -1.9, self.TODAY), heater_on=True, on_for=9)
+        at = lambda m: datetime.datetime(2026, 11, 13, 9, m)
+        self.tick(s, at(30), 20.0)
+        self.assertEqual(self.status(s), 'Heater on: scheduled work hours. Goes off above 24.0 °C.')
+        self.assertIs(s.heater_status()['on'], True)
+        for minute in (31, 32):                       # forced off, then resting
+            self.tick(s, at(minute), 20.0)
+            self.assertIn('duty cycle rest', self.status(s))
+            self.assertIs(s.heater_status()['on'], False)
+        self.tick(s, at(33), 20.0)
+        self.assertIn('Heater on', self.status(s))
+
+    def test_status_warm_enough(self):
+        s = self.make(forecast(5.6, -1.9, self.TODAY), heater_on=True, on_for=10)
+        self.tick(s, self.FRI_0930, 24.5)
+        self.assertEqual(self.status(s),
+                         'Heater off: warm enough (scheduled work hours). Comes on below 22.0 °C.')
+
+    def test_status_reasons_for_no_heating(self):
+        for now, fc, text in (
+                (self.SAT_0930, None, 'Heater off: weekend.'),
+                (datetime.datetime(2026, 11, 13, 20, 0), None, 'Heater off: outside scheduled hours.'),
+                (self.FRI_0930, forecast(18.0, 9.0, self.TODAY),
+                 "Heater off: today's forecast is warm, so no scheduled heating.")):
+            s = self.make(fc)
+            self.tick(s, now, 17.0)
+            self.assertEqual(self.status(s), text)
+        self.holidays = {self.TODAY}
+        s = self.make(None)
+        self.tick(s, self.FRI_0930, 17.0)
+        self.assertEqual(self.status(s), 'Heater off: on holiday.')
+
+    def test_status_through_a_timed_session(self):
+        s = self.timed(1)
+        self.assertIn('requested', self.status(s))
+        self.tick(s, self.sat(10, 1), 18.0)
+        self.assertIn('Heater on: manual session until 11:00.', self.status(s))
+        s._kasa._on = False
+        self.tick(s, self.sat(10, 2), 18.0)
+        self.assertIn('switched off at the plug', self.status(s))
+        s = self.timed(1)
+        self.tick(s, self.sat(10, 1), 18.0)
+        self.tick(s, self.sat(11), 18.0)
+        self.assertEqual(self.status(s), 'Heater off: manual session finished.')
+
+    def test_status_session_started_by_hand(self):
+        s = self.make(self.SAT_FC, heater_on=True)
+        self.tick(s, self.sat(19), 20.0)
+        self.assertIn('switched on by hand, until 21:00', self.status(s))
+
+    def test_status_when_plug_is_missing(self):
+        s = self.make(forecast(5.6, -1.9, self.TODAY))
+        s._kasa.switch_on = lambda: False
+        self.tick(s, self.FRI_0930, 18.0)
+        self.assertIn("Can't find the heater plug", self.status(s))
+        self.assertIsNone(s.heater_status()['on'])
+
+    def test_status_goes_stale(self):
+        s = self.make(None)
+        self.tick(s, self.SAT_0930, 20.0)
+        self.assertFalse(s.heater_status()['stale'])
+        sched.datetime = FakeDatetimeModule(self.sat(9, 34))
+        self.assertTrue(s.heater_status()['stale'])
+
     # ---- timed sessions (asked for in the web UI) ----
 
     def timed(self, hours, now=None, **kwargs):

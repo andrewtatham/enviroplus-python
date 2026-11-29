@@ -25,6 +25,11 @@
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
   #today { font-weight: 600; }
   #today.holiday { border-color: var(--on); color: var(--on); }
+  #status { font-size: 17px; font-weight: 600; margin-bottom: 10px; border-left: 6px solid var(--line); }
+  #status.on { border-left-color: #f06a1a; }
+  #status.stale { border-left-color: var(--err); }
+  #status small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; font-weight: 400; }
+  #status.stale small { color: var(--err); }
   #session.active { border-color: var(--accent); }
   #sessionText { margin: 0 0 10px; }
   .session { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -61,6 +66,7 @@
 <body>
 <div class="wrap">
   <h1>Heater</h1>
+  <div id="status" class="card" role="status" hidden><span id="statusText"></span><small id="statusAt"></small></div>
   <div id="today" class="card">Loading…</div>
   <div id="err" role="alert" hidden></div>
 
@@ -164,6 +170,20 @@ function render() {
   $("#past").replaceChildren(...past.map(item));
   $("#pastBlock").hidden = !past.length;
   renderSession();
+  renderStatus();
+}
+
+function renderStatus() {
+  const heater = state.heater;
+  $("#status").hidden = !heater;
+  if (!heater) return;
+  $("#status").classList.toggle("on", heater.on === true && !heater.stale);
+  $("#status").classList.toggle("stale", heater.stale);
+  // Only touch changed text, so screen readers announce real changes.
+  const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  set($("#statusText"), heater.text);
+  set($("#statusAt"), heater.at === null ? ""
+    : heater.stale ? `Out of date: no heater check since ${clock(heater.at)}.` : `Checked at ${clock(heater.at)}`);
 }
 
 function renderSession() {
@@ -191,7 +211,11 @@ async function refresh() {
     const changed = JSON.stringify(s) !== JSON.stringify(state);
     state = s; showError("");
     if (changed) render();
-  } catch (e) { showError(e.message); }
+  } catch (e) {
+    showError(e.message);
+    $("#status").hidden = true;   // don't show old news as current
+    state = null;
+  }
 }
 
 $("#form").onsubmit = async (e) => {
@@ -326,7 +350,7 @@ $("#shutdown").onclick = () => {
 
 refresh();
 refreshChart();
-setInterval(refresh, 30000);
+setInterval(refresh, 10000);
 setInterval(refreshChart, 30000);
 </script>
 </body>
