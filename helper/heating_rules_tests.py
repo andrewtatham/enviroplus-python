@@ -34,8 +34,8 @@ class PlanForTestCase(unittest.TestCase):
             (3.0, 22.0, 24.0),
             (5.6, 22.0, 24.0),
             (7.9, 22.0, 24.0),
-            (8.0, 21.0, 23.0),
-            (11.9, 21.0, 23.0),
+            (8.0, 21.5, 23.0),
+            (11.9, 21.5, 23.0),
             (12.0, 20.0, 22.0),
             (15.9, 20.0, 22.0),
         ]
@@ -44,10 +44,11 @@ class PlanForTestCase(unittest.TestCase):
             self.assertTrue(plan["heat"], high)
             self.assertEqual((plan["on_below"], plan["off_above"]), (on, off), high)
 
-    def test_hysteresis_always_two_degrees(self):
+    def test_hysteresis(self):
+        # two degrees, except the 8 to 12 degree band, which is one and a half
         for high in range(-10, 16):
             plan = heating_rules.plan_for(fc(float(high), 0), TODAY)
-            self.assertEqual(plan["off_above"] - plan["on_below"], 2.0)
+            self.assertEqual(plan["off_above"] - plan["on_below"], 1.5 if 8 <= high < 12 else 2.0)
 
     def test_preheat_by_low(self):
         cases = [(-1.9, 45), (-0.1, 45), (0.0, 30), (2.9, 30), (3.0, 15), (7.9, 15), (8.0, 0), (12.0, 0)]
