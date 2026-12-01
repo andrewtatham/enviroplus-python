@@ -35,6 +35,9 @@ class FakeHeating(object):
     def session_status(self):
         return {'until': self.until, 'on_below': 22.0}
 
+    def today_forecast(self):
+        return None
+
     def heater_status(self):
         return {'on': False, 'text': 'Heater off: weekend.', 'at': 1, 'stale': False}
 

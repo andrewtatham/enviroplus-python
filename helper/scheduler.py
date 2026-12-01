@@ -191,6 +191,10 @@ class MyScheduler:
                 self._end_timed_session('stopped')
                 self._set_status(None, 'Stopping the manual session. The heater updates within a minute.')
 
+    def today_forecast(self):
+        """The latest forecast (it may be out of date), or None."""
+        return self._today_forecast
+
     def session_status(self):
         """For the web UI. Does not wait for a heater check in progress."""
         until = self._timed_until

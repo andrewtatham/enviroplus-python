@@ -64,5 +64,36 @@ class PlanForTestCase(unittest.TestCase):
         self.assertTrue(heating_rules.plan_for(fc(5, 0, date="2020-01-01"))["heat"])
 
 
+class TablesTestCase(unittest.TestCase):
+    def marked(self, rows):
+        return [r["name"] for r in rows if r["today"]]
+
+    def test_names_and_bounds(self):
+        t = heating_rules.tables()
+        self.assertEqual([(r["name"], r["from"], r["to"]) for r in t["by_high"]],
+                         [("Very cold", None, 3.0), ("Cold", 3.0, 8.0), ("Cool", 8.0, 12.0),
+                          ("Mild", 12.0, 16.0), ("Warm", 16.0, None)])
+        self.assertEqual([(r["name"], r["minutes"]) for r in t["by_low"]],
+                         [("Freezing", 45), ("Frosty", 30), ("Chilly", 15), ("Mild", 0)])
+        self.assertIsNone(t["forecast"])
+        self.assertEqual(self.marked(t["by_high"] + t["by_low"]), [])
+
+    def test_table_agrees_with_the_plan(self):
+        for tenths in range(-100, 250):
+            temperature = tenths / 10.0
+            plan = heating_rules.plan_for(fc(temperature, temperature), TODAY)
+            t = heating_rules.tables(fc(temperature, temperature), TODAY)
+            row, = [r for r in t["by_high"] if r["today"]]
+            self.assertEqual((row["on_below"], row["off_above"]),
+                             (plan["on_below"], plan["off_above"]), temperature)
+            early = [r["minutes"] for r in t["by_low"] if r["today"]]
+            self.assertEqual(early, [plan["preheat_minutes"]] if plan["heat"] else [], temperature)
+
+    def test_stale_forecast_marks_nothing(self):
+        t = heating_rules.tables(fc(5, 0, date="2026-11-12"), TODAY)
+        self.assertIsNone(t["forecast"])
+        self.assertEqual(self.marked(t["by_high"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

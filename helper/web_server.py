@@ -7,6 +7,7 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from helper import heating_rules
 from helper import history
 from helper import holiday_store
 from helper import power
@@ -38,7 +39,9 @@ class Handler(BaseHTTPRequestHandler):
                 'on_holiday': holiday_store.is_holiday(today),
                 'holidays': holiday_store.load(),
                 'session': None if heating is None else heating.session_status(),
-                'heater': None if heating is None else heating.heater_status()}
+                'heater': None if heating is None else heating.heater_status(),
+                'rules': heating_rules.tables(
+                    None if heating is None else heating.today_forecast(), today)}
 
     def do_GET(self):
         path = self.path.split('?')[0]
@@ -130,8 +133,8 @@ def start(port=8080, heating=None):
     because heater control matters more than the web page.
 
     heating is the MyScheduler (stop_heating, resume_heating, start_session,
-    stop_session, session_status, heater_status); without it the session,
-    restart and shut down requests are refused."""
+    stop_session, session_status, heater_status, today_forecast); without it the
+    session, restart and shut down requests are refused."""
     try:
         server = ThreadingHTTPServer(('0.0.0.0', port), Handler)
     except OSError as exc:

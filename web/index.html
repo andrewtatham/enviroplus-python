@@ -49,6 +49,16 @@
   li.active { border-color: var(--on); }
   .past li { opacity: .6; }
   .empty { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .rules { padding: 4px 0; overflow-x: auto; margin-bottom: 10px; }
+  th, td { text-align: left; padding: 8px 10px; border-top: 1px solid var(--line); }
+  th:first-child, td:first-child { padding-left: 16px; }
+  thead th { border-top: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
+  tbody th { font-weight: 600; }
+  tr.now { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--accent);
+         color: #fff; font-size: 11px; font-weight: 600; }
+  .note { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
   #err, #powerMsg.bad { color: var(--err); }
   #err { margin: 12px 0; }
   /* The chart copies the LCD: black on white over blue-to-red columns, in both themes. */
@@ -83,6 +93,24 @@
   </div>
 
   <div id="charts"></div>
+
+  <div id="rulesBlock" hidden>
+    <h2>Heating rules</h2>
+    <div class="card rules">
+      <table>
+        <thead><tr><th scope="col">Day</th><th scope="col">Forecast high</th><th scope="col">On below</th><th scope="col">Off above</th></tr></thead>
+        <tbody id="byHigh"></tbody>
+      </table>
+    </div>
+    <div class="card rules">
+      <table>
+        <thead><tr><th scope="col">Night</th><th scope="col">Forecast low</th><th scope="col">Starts before work</th></tr></thead>
+        <tbody id="byLow"></tbody>
+      </table>
+    </div>
+    <p class="note" id="forecast"></p>
+    <p class="note">A range includes its first figure and stops just short of the second. Scheduled heating runs on working days up to 16:45, from 07:00 on Monday and Tuesday and 08:00 otherwise.</p>
+  </div>
 
   <h2>Add a holiday</h2>
   <div class="card">
@@ -171,6 +199,42 @@ function render() {
   $("#pastBlock").hidden = !past.length;
   renderSession();
   renderStatus();
+  renderRules();
+}
+
+const degrees = (b) => b.from === null ? `under ${b.to} °C`
+  : b.to === null ? `${b.from} °C and over` : `${b.from} to ${b.to} °C`;
+
+function row(band, cells) {
+  const tr = document.createElement("tr");
+  const name = document.createElement("th");
+  name.scope = "row";
+  name.textContent = band.name;
+  if (band.today) {
+    tr.className = "now";
+    const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "today";
+    name.appendChild(tag);
+  }
+  tr.appendChild(name);
+  [degrees(band), ...cells].forEach((text) => { tr.insertCell().textContent = text; });
+  return tr;
+}
+
+function renderRules() {
+  const rules = state.rules;
+  $("#rulesBlock").hidden = !rules;
+  if (!rules) return;
+  $("#byHigh").replaceChildren(...rules.by_high.map((b) => {
+    if (b.on_below !== null) return row(b, [`${b.on_below} °C`, `${b.off_above} °C`]);
+    const tr = row(b, ["No scheduled heating"]);
+    tr.lastChild.colSpan = 2;
+    return tr;
+  }));
+  $("#byLow").replaceChildren(...rules.by_low.map((b) => row(b, [b.minutes ? `${b.minutes} minutes early` : "No early start"])));
+  const f = rules.forecast;
+  $("#forecast").textContent = f
+    ? `Today's forecast: high ${f.high_c.toFixed(1)} °C, low ${f.low_c.toFixed(1)} °C.`
+    : "No forecast for today, so the heater is using month-based temperatures instead of this table.";
 }
 
 function renderStatus() {

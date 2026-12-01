@@ -9,23 +9,25 @@ Everything returns None when there is no usable forecast, and the caller must
 then fall back to the month-based rules.
 """
 
-# (forecast high must be below this, on_below, off_above), checked in order.
+# (forecast high must be below this, name, on_below, off_above), checked in order.
 # A forecast high at or above NO_HEAT_HIGH_C means the day will be warm: no heating.
 NO_HEAT_HIGH_C = 16.0
 SETPOINTS_BY_HIGH = [
-    (3.0, 23.0, 25.0),
-    (8.0, 22.0, 24.0),
-    (12.0, 21.5, 23.0),
-    (NO_HEAT_HIGH_C, 20.0, 22.0),
+    (3.0, "Very cold", 23.0, 25.0),
+    (8.0, "Cold", 22.0, 24.0),
+    (12.0, "Cool", 21.5, 23.0),
+    (NO_HEAT_HIGH_C, "Mild", 20.0, 22.0),
 ]
+WARM_NAME = "Warm"
 
-# (forecast low must be below this, minutes to start before work), checked in order.
-# A low at or above the last threshold means no pre-heat.
+# (forecast low must be below this, name, minutes to start before work), checked
+# in order. A low at or above the last threshold means no pre-heat.
 PREHEAT_BY_LOW = [
-    (0.0, 45),
-    (3.0, 30),
-    (8.0, 15),
+    (0.0, "Freezing", 45),
+    (3.0, "Frosty", 30),
+    (8.0, "Chilly", 15),
 ]
+NO_PREHEAT_NAME = "Mild"
 
 
 def _is_usable(forecast, today):
@@ -34,6 +36,45 @@ def _is_usable(forecast, today):
     if today is not None and forecast.get("date") != today.isoformat():
         return False  # stale: not today's forecast
     return forecast.get("high_c") is not None and forecast.get("low_c") is not None
+
+
+def _bands(rows, last):
+    """Add the lower bound to (upper limit, name, ...values) rows, and the open
+    ended last band. A band includes "from" and stops just short of "to"."""
+    bands, lower = [], None
+    for row in rows + [(None,) + last]:
+        bands.append({"from": lower, "to": row[0], "name": row[1], "values": row[2:], "today": False})
+        lower = row[0]
+    return bands
+
+
+def _mark(bands, temperature):
+    for band in bands:
+        if band["to"] is None or temperature < band["to"]:
+            band["today"] = True
+            return
+
+
+def tables(forecast=None, today=None):
+    """The rules as rows for display, marking the bands today's forecast is in.
+
+    No pre-heat band is marked on a warm day, as there is no heating to bring
+    forward. "forecast" in the result is None if there is no usable forecast.
+    """
+    by_high = _bands(SETPOINTS_BY_HIGH, (WARM_NAME, None, None))
+    by_low = _bands(PREHEAT_BY_LOW, (NO_PREHEAT_NAME, 0))
+    used = None
+    if _is_usable(forecast, today):
+        high, low = float(forecast["high_c"]), float(forecast["low_c"])
+        used = {"high_c": high, "low_c": low}
+        _mark(by_high, high)
+        if high < NO_HEAT_HIGH_C:
+            _mark(by_low, low)
+    for band in by_high:
+        band["on_below"], band["off_above"] = band.pop("values")
+    for band in by_low:
+        band["minutes"], = band.pop("values")
+    return {"by_high": by_high, "by_low": by_low, "forecast": used}
 
 
 def plan_for(forecast, today=None):
@@ -58,13 +99,13 @@ def plan_for(forecast, today=None):
         }
 
     on_below, off_above = None, None
-    for limit, on, off in SETPOINTS_BY_HIGH:
+    for limit, _name, on, off in SETPOINTS_BY_HIGH:
         if high < limit:
             on_below, off_above = on, off
             break
 
     preheat = 0
-    for limit, minutes in PREHEAT_BY_LOW:
+    for limit, _name, minutes in PREHEAT_BY_LOW:
         if low < limit:
             preheat = minutes
             break
