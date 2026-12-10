@@ -342,6 +342,8 @@ class MyScheduler:
             forecast_allows_heat = True
             preheat_minutes = 0
 
+        on_below, off_above = heating_rules.afternoon_targets(on_below, off_above, hour)
+
         is_workday = not on_holiday and not is_bank_holiday and monday <= weekday <= friday
         work_start = now.replace(hour=7 if is_monday_or_tuesday else 8, minute=0, second=0, microsecond=0)
         in_preheat = (is_workday and preheat_minutes > 0 and

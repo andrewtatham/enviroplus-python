@@ -64,6 +64,23 @@ class PlanForTestCase(unittest.TestCase):
         self.assertTrue(heating_rules.plan_for(fc(5, 0, date="2020-01-01"))["heat"])
 
 
+class AfternoonTestCase(unittest.TestCase):
+    def test_morning_unchanged(self):
+        self.assertEqual(heating_rules.afternoon_targets(21.5, 23.0, 11), (21.5, 23.0))
+
+    def test_afternoon_raised(self):
+        cases = [((21.5, 23.0), (22.5, 23.5)),   # cool
+                 ((20.0, 22.0), (22.5, 23.5)),   # mild
+                 ((22.0, 24.0), (22.5, 24.0)),   # cold
+                 ((23.0, 25.0), (23.0, 25.0))]   # very cold
+        for before, after in cases:
+            self.assertEqual(heating_rules.afternoon_targets(before[0], before[1], 12), after)
+            self.assertEqual(heating_rules.afternoon_targets(before[0], before[1], 23), after)
+
+    def test_table_describes_it(self):
+        self.assertEqual(heating_rules.tables()["afternoon"]["on_below"], 22.5)
+
+
 class TablesTestCase(unittest.TestCase):
     def marked(self, rows):
         return [r["name"] for r in rows if r["today"]]

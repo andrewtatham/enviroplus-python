@@ -109,6 +109,7 @@
       </table>
     </div>
     <p class="note" id="forecast"></p>
+    <p class="note" id="afternoon"></p>
     <p class="note">A range includes its first figure and stops just short of the second. Scheduled heating runs on working days up to 16:45, from 07:00 on Monday and Tuesday and 08:00 otherwise.</p>
   </div>
 
@@ -231,6 +232,8 @@ function renderRules() {
     return tr;
   }));
   $("#byLow").replaceChildren(...rules.by_low.map((b) => row(b, [b.minutes ? `${b.minutes} minutes early` : "No early start"])));
+  const a = rules.afternoon;
+  $("#afternoon").textContent = `From ${String(a.from_hour).padStart(2, "0")}:00 the heater comes on below ${a.on_below} °C at the least, and goes off at least ${a.gap} °C higher.`;
   const f = rules.forecast;
   $("#forecast").textContent = f
     ? (f.day === "yesterday"
@@ -305,6 +308,7 @@ const clock = (t) => new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-d
 
 const charts = [
   { key: "temperature", title: "Temperature", short: "temp", unit: "°C" },
+  { key: "humidity", title: "Humidity", short: "humidity", unit: "%" },
   { key: "light", title: "Light", short: "light", unit: "lux" },
   { key: "noise", title: "Noise", short: "noise", unit: "dBFS" },
 ].map((chart) => {

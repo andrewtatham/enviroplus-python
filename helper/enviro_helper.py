@@ -25,6 +25,7 @@ from fonts.ttf import RobotoMedium as UserFont
 import logging
 
 from helper import history
+from helper import humidity
 from helper import noise_helper
 
 
@@ -135,6 +136,8 @@ class EnviroWrapper:
         data = 0.995815187 * raw_temp - 0.088599162 * avg_cpu_temp
         self.display_text("temperature", data, unit)
         history.record("temperature", data)
+        # The sensor reads humidity at its own, CPU-warmed temperature
+        history.record("humidity", humidity.at_temperature(self.bme280.humidity, raw_temp, data))
         message = "raw: {: .1f} cpu: {: .1f} calc: {: .1f} ".format(raw_temp, avg_cpu_temp, data)
         logging.info(message)
         return data

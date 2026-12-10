@@ -14,6 +14,7 @@
 - The web UI also charts temperature, light and noise from `helper/history.py` (in-memory, drawn like the LCD graph; noise comes from `helper/noise_helper.py`, tests in `helper.noise_tests`) and can restart / shut down the Pi (`helper/power.py`), which needs `deploy/enviro-power.sudoers` installed by `deploy/setup-pi.sh`.
 - Two kinds of session heat outside the schedule: a "manual session" (heater switched on by hand, capped, ends at the target) and a "timed session" (started in the web UI via `/api/session`, holds the temperature for the chosen hours, saved to `timed_session.json` so it survives restarts). Chart readings are likewise saved to `history.json` once a minute. Both are git-ignored; tests: `helper.persistence_tests`.
 - The last forecast is saved to `forecast.json`; when today's can't be fetched, yesterday's is used (`heating_rules.choose_forecast`), then the month-based rules.
+- From 12:00 the switch-on point is at least 22.5 (`heating_rules.afternoon_targets`). Humidity is charted after correcting it to room temperature (`helper/humidity.py`).
 - Each heater check records a plain-language status (`helper/heater_status.py`) for the web UI; update it when changing the control rules.
 - Lighting loop (`_manage_lights`) delegates to `HueWrapper.do_whatever()`, which selects profiles by weekday/hour and uses global day state from `helper/colour_helper.py`.
 - Sun events are recomputed daily via Astral (`_get_sunset_sunrise`), then translated into APScheduler triggers; sunrise/sunset interpolation updates `colour_helper.day_factor`.

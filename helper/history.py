@@ -13,7 +13,7 @@ import time
 from helper import json_file
 
 SIZE = 160
-SERIES = ('temperature', 'light', 'noise')
+SERIES = ('temperature', 'humidity', 'light', 'noise')
 # Older readings are not restored: the charts have no way to show a long gap.
 MAX_AGE_SECONDS = 3 * 60 * 60
 

@@ -22,6 +22,13 @@ SETPOINTS_BY_HIGH = [
 ]
 WARM_NAME = "Warm"
 
+# From this hour the heater comes on below at least AFTERNOON_MIN_ON_BELOW. The
+# room feels colder in the afternoon than its air temperature suggests.
+AFTERNOON_FROM_HOUR = 12
+AFTERNOON_MIN_ON_BELOW = 22.5
+# Keep the heater from switching straight back off after a raised start point
+AFTERNOON_MIN_GAP = 1.0
+
 # (forecast low must be below this, name, minutes to start before work), checked
 # in order. A low at or above the last threshold means no pre-heat.
 PREHEAT_BY_LOW = [
@@ -57,6 +64,14 @@ def _mark(bands, temperature):
             return
 
 
+def afternoon_targets(on_below, off_above, hour):
+    """Raise the targets from AFTERNOON_FROM_HOUR; earlier they are unchanged."""
+    if hour < AFTERNOON_FROM_HOUR:
+        return on_below, off_above
+    on_below = max(on_below, AFTERNOON_MIN_ON_BELOW)
+    return on_below, max(off_above, on_below + AFTERNOON_MIN_GAP)
+
+
 def choose_forecast(forecast, today):
     """Return (forecast, "today") or, if only yesterday's is available,
     (forecast, "yesterday"), else (None, None)."""
@@ -88,7 +103,9 @@ def tables(forecast=None, today=None):
         band["on_below"], band["off_above"] = band.pop("values")
     for band in by_low:
         band["minutes"], = band.pop("values")
-    return {"by_high": by_high, "by_low": by_low, "forecast": used}
+    return {"by_high": by_high, "by_low": by_low, "forecast": used,
+            "afternoon": {"from_hour": AFTERNOON_FROM_HOUR, "on_below": AFTERNOON_MIN_ON_BELOW,
+                          "gap": AFTERNOON_MIN_GAP}}
 
 
 def plan_for(forecast, today=None):
