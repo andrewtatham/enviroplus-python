@@ -27,3 +27,5 @@ history.json
 history.json.tmp
 timed_session.json
 timed_session.json.tmp
+forecast.json
+forecast.json.tmp

@@ -6,8 +6,10 @@ this module only decides, from today's forecast, whether to heat at all, what
 temperatures to aim for, and how early to start before work.
 
 Everything returns None when there is no usable forecast, and the caller must
-then fall back to the month-based rules.
+then fall back to the month-based rules. choose_forecast lets yesterday's
+forecast stand in for today's when today's could not be fetched.
 """
+import datetime
 
 # (forecast high must be below this, name, on_below, off_above), checked in order.
 # A forecast high at or above NO_HEAT_HIGH_C means the day will be warm: no heating.
@@ -55,18 +57,30 @@ def _mark(bands, temperature):
             return
 
 
+def choose_forecast(forecast, today):
+    """Return (forecast, "today") or, if only yesterday's is available,
+    (forecast, "yesterday"), else (None, None)."""
+    if _is_usable(forecast, today):
+        return forecast, "today"
+    if today is not None and _is_usable(forecast, today - datetime.timedelta(days=1)):
+        return forecast, "yesterday"
+    return None, None
+
+
 def tables(forecast=None, today=None):
     """The rules as rows for display, marking the bands today's forecast is in.
 
     No pre-heat band is marked on a warm day, as there is no heating to bring
-    forward. "forecast" in the result is None if there is no usable forecast.
+    forward. "forecast" in the result is None if there is no usable forecast;
+    its "day" says whether it is today's or yesterday's.
     """
     by_high = _bands(SETPOINTS_BY_HIGH, (WARM_NAME, None, None))
     by_low = _bands(PREHEAT_BY_LOW, (NO_PREHEAT_NAME, 0))
     used = None
-    if _is_usable(forecast, today):
+    forecast, day = choose_forecast(forecast, today)
+    if forecast:
         high, low = float(forecast["high_c"]), float(forecast["low_c"])
-        used = {"high_c": high, "low_c": low}
+        used = {"high_c": high, "low_c": low, "day": day}
         _mark(by_high, high)
         if high < NO_HEAT_HIGH_C:
             _mark(by_low, low)

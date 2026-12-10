@@ -9,6 +9,7 @@ from helper import colour_helper
 from helper import heater_status
 from helper import heating_rules
 from helper import history
+from helper import json_file
 from helper import holiday_store
 from helper import session_store
 from helper import weather_helper
@@ -19,6 +20,7 @@ from helper.phillips_hue_wrapper import HueWrapper
 import colorsys
 import datetime
 import logging
+import os
 import platform
 import pprint
 import threading
@@ -42,6 +44,8 @@ every_minute = CronTrigger(minute="*")
 every_thirty_seconds = CronTrigger(second="*/30")
 every_fifteen_seconds = CronTrigger(second="*/15")
 every_six_hours = CronTrigger(hour="*/6", minute=0)
+FORECAST_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'forecast.json')
+
 # Retries while there is no forecast for today, off the six-hourly fetch times
 forecast_retry_trigger = CronTrigger(minute="7-59/15")
 
@@ -101,7 +105,9 @@ class MyScheduler:
         self._enviro = EnviroWrapper()
         self._kasa = KasaWrapper()
         self._bright = 0
-        self._today_forecast = None
+        # The last forecast fetched, kept over restarts (see heating_rules.choose_forecast)
+        saved = json_file.read(FORECAST_PATH)
+        self._today_forecast = saved if isinstance(saved, dict) else None
         self._timed_until = session_store.load(
             datetime.datetime.now(), datetime.timedelta(hours=TIMED_SESSION_MAX_HOURS))
         self._init()
@@ -134,6 +140,7 @@ class MyScheduler:
         forecast = weather_helper.get_today_forecast()
         if forecast:
             self._today_forecast = forecast
+            json_file.write(FORECAST_PATH, forecast)
             logging.info('forecast: {}'.format(forecast))
         else:
             logging.warning('Unable to update weather forecast')
@@ -319,8 +326,11 @@ class MyScheduler:
         # The month-based values above are the fallback. When there is a usable
         # forecast for today, the forecast decides whether to heat, the targets,
         # and how early to start before work.
-        plan = heating_rules.plan_for(self._today_forecast, now.date())
+        forecast, forecast_day = heating_rules.choose_forecast(self._today_forecast, now.date())
+        plan = heating_rules.plan_for(forecast) if forecast else None
         if plan:
+            if forecast_day == 'yesterday':
+                logging.warning("No forecast for today, using yesterday's")
             logging.info('forecast plan: {}'.format(plan))
             forecast_allows_heat = plan['heat']
             preheat_minutes = plan['preheat_minutes']
@@ -328,7 +338,7 @@ class MyScheduler:
                 on_below = plan['on_below']
                 off_above = plan['off_above']
         else:
-            logging.warning('No usable forecast for today, using month-based fallback rules')
+            logging.warning('No usable forecast for today or yesterday, using month-based fallback rules')
             forecast_allows_heat = True
             preheat_minutes = 0
 
@@ -431,6 +441,7 @@ class MyScheduler:
             manual_until=self._manual_started + MANUAL_SESSION_MAX if manual_active else None,
             scheduled='preheat' if in_preheat else 'work' if in_work_hours else None,
             forecast_allows_heat=forecast_allows_heat,
+            forecast_day=forecast_day,
             switched_off_by_hand=timed_active and self._timed_off_ticks > 0,
             duty_rest=self._duty_resting,
             ended='timed' if timed_force_off else 'manual_limit' if manual_force_off else None,

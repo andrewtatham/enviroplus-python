@@ -76,12 +76,15 @@ class HeaterScenarioTestCase(unittest.TestCase):
         self._orig_save = sched.session_store.save
         self.saved_sessions = []
         sched.session_store.save = self.saved_sessions.append
+        self._orig_forecast_write = sched.json_file.write
+        sched.json_file.write = lambda path, data: None
 
     def tearDown(self):
         sched.datetime = self._orig_dt
         sched.get_is_bank_holiday = self._orig_bh
         sched.holiday_store.is_holiday = self._orig_holiday
         sched.session_store.save = self._orig_save
+        sched.json_file.write = self._orig_forecast_write
 
     def make(self, fc, heater_on=False, on_for=0):
         s = sched.MyScheduler.__new__(sched.MyScheduler)
@@ -155,8 +158,21 @@ class HeaterScenarioTestCase(unittest.TestCase):
         self.assertEqual(self.run_once(self.FRI_0930, 20.0, None), ["on"])
 
     def test_fallback_when_forecast_is_stale(self):
-        stale = forecast(18.0, 9.0, datetime.date(2026, 11, 12))
+        stale = forecast(18.0, 9.0, datetime.date(2026, 11, 11))      # two days old
         self.assertEqual(self.run_once(self.FRI_0930, 20.0, stale), ["on"])
+
+    def test_yesterdays_forecast_stands_in_for_todays(self):
+        warm = forecast(18.0, 9.0, datetime.date(2026, 11, 12))
+        self.assertEqual(self.run_once(self.FRI_0930, 20.0, warm), [])
+        cold = forecast(1.0, -3.0, datetime.date(2026, 11, 12))      # on below 23
+        self.assertEqual(self.run_once(self.FRI_0930, 22.5, cold), ["on"])
+        self.assertEqual(self.run_once(self.FRI_0730, 18.0, cold), ["on"])   # pre-heat too
+
+    def test_status_names_yesterdays_forecast(self):
+        s = self.make(forecast(18.0, 9.0, datetime.date(2026, 11, 12)))
+        self.tick(s, self.FRI_0930, 17.0)
+        self.assertEqual(s.heater_status()['text'],
+                         "Heater off: yesterday's forecast is warm, so no scheduled heating.")
 
     def test_fallback_has_no_preheat(self):
         self.assertEqual(self.run_once(self.FRI_0730, 18.0, None), [])

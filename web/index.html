@@ -233,8 +233,10 @@ function renderRules() {
   $("#byLow").replaceChildren(...rules.by_low.map((b) => row(b, [b.minutes ? `${b.minutes} minutes early` : "No early start"])));
   const f = rules.forecast;
   $("#forecast").textContent = f
-    ? `Today's forecast: high ${f.high_c.toFixed(1)} °C, low ${f.low_c.toFixed(1)} °C.`
-    : "No forecast for today, so the heater is using month-based temperatures instead of this table.";
+    ? (f.day === "yesterday"
+        ? `Today's forecast isn't available, so the heater is using yesterday's: high ${f.high_c.toFixed(1)} °C, low ${f.low_c.toFixed(1)} °C.`
+        : `Today's forecast: high ${f.high_c.toFixed(1)} °C, low ${f.low_c.toFixed(1)} °C.`)
+    : "No forecast for today or yesterday, so the heater is using month-based temperatures instead of this table.";
 }
 
 function renderStatus() {

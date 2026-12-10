@@ -2,7 +2,7 @@
 
 
 def describe(on, temperature, on_below, off_above,
-             timed_until=None, manual_until=None, scheduled=None, forecast_allows_heat=True,
+             timed_until=None, manual_until=None, scheduled=None, forecast_allows_heat=True, forecast_day='today',
              switched_off_by_hand=False, duty_rest=False, ended=None, day_off=None,
              plug_missing=False):
     """Describe the result of a heater check.
@@ -39,7 +39,7 @@ def describe(on, temperature, on_below, off_above,
         return 'Heater off: {}.'.format(reason)
 
     if not (timed_until or manual_until) and not forecast_allows_heat:
-        return "Heater off: today's forecast is warm, so no scheduled heating."
+        return "Heater off: {}'s forecast is warm, so no scheduled heating.".format(forecast_day or 'today')
     if switched_off_by_hand:
         return 'Heater off: switched off at the plug. The session ends if it stays off.'
     if temperature > off_above:

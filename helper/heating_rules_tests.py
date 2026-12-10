@@ -90,9 +90,21 @@ class TablesTestCase(unittest.TestCase):
             self.assertEqual(early, [plan["preheat_minutes"]] if plan["heat"] else [], temperature)
 
     def test_stale_forecast_marks_nothing(self):
-        t = heating_rules.tables(fc(5, 0, date="2026-11-12"), TODAY)
+        t = heating_rules.tables(fc(5, 0, date="2026-11-11"), TODAY)
         self.assertIsNone(t["forecast"])
         self.assertEqual(self.marked(t["by_high"]), [])
+
+    def test_yesterdays_forecast_is_marked_and_labelled(self):
+        t = heating_rules.tables(fc(5, 0, date="2026-11-12"), TODAY)
+        self.assertEqual(t["forecast"]["day"], "yesterday")
+        self.assertEqual(self.marked(t["by_high"]), ["Cold"])
+        self.assertEqual(heating_rules.tables(fc(5, 0), TODAY)["forecast"]["day"], "today")
+
+    def test_choose_forecast(self):
+        self.assertEqual(heating_rules.choose_forecast(fc(5, 0), TODAY)[1], "today")
+        self.assertEqual(heating_rules.choose_forecast(fc(5, 0, "2026-11-12"), TODAY)[1], "yesterday")
+        self.assertEqual(heating_rules.choose_forecast(fc(5, 0, "2026-11-11"), TODAY), (None, None))
+        self.assertEqual(heating_rules.choose_forecast(None, TODAY), (None, None))
 
 
 if __name__ == "__main__":
