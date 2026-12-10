@@ -53,7 +53,7 @@
   .rules { padding: 4px 0; overflow-x: auto; margin-bottom: 10px; }
   th, td { text-align: left; padding: 8px 10px; border-top: 1px solid var(--line); }
   th:first-child, td:first-child { padding-left: 16px; }
-  thead th { border-top: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
+  thead th, thead td { border-top: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
   tbody th { font-weight: 600; }
   tr.now { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--accent);
@@ -98,7 +98,10 @@
     <h2>Heating rules</h2>
     <div class="card rules">
       <table>
-        <thead><tr><th scope="col">Day</th><th scope="col">Forecast high</th><th scope="col">On below</th><th scope="col">Off above</th></tr></thead>
+        <thead>
+          <tr><td colspan="2"></td><th scope="colgroup" colspan="2">Before <span class="noon"></span></th><th scope="colgroup" colspan="2">From <span class="noon"></span></th></tr>
+          <tr><th scope="col">Day</th><th scope="col">Forecast high</th><th scope="col">On below</th><th scope="col">Off above</th><th scope="col">On below</th><th scope="col">Off above</th></tr>
+        </thead>
         <tbody id="byHigh"></tbody>
       </table>
     </div>
@@ -109,7 +112,6 @@
       </table>
     </div>
     <p class="note" id="forecast"></p>
-    <p class="note" id="afternoon"></p>
     <p class="note">A range includes its first figure and stops just short of the second. Scheduled heating runs on working days up to 16:45, from 07:00 on Monday and Tuesday and 08:00 otherwise.</p>
   </div>
 
@@ -226,14 +228,17 @@ function renderRules() {
   $("#rulesBlock").hidden = !rules;
   if (!rules) return;
   $("#byHigh").replaceChildren(...rules.by_high.map((b) => {
-    if (b.on_below !== null) return row(b, [`${b.on_below} °C`, `${b.off_above} °C`]);
+    if (b.on_below !== null) {
+      return row(b, [b.on_below, b.off_above, ...b.afternoon].map((t) => `${t} °C`));
+    }
     const tr = row(b, ["No scheduled heating"]);
-    tr.lastChild.colSpan = 2;
+    tr.lastChild.colSpan = 4;
     return tr;
   }));
   $("#byLow").replaceChildren(...rules.by_low.map((b) => row(b, [b.minutes ? `${b.minutes} minutes early` : "No early start"])));
-  const a = rules.afternoon;
-  $("#afternoon").textContent = `From ${String(a.from_hour).padStart(2, "0")}:00 the heater comes on below ${a.on_below} °C at the least, and goes off at least ${a.gap} °C higher.`;
+  document.querySelectorAll(".noon").forEach((el) => {
+    el.textContent = `${String(rules.afternoon.from_hour).padStart(2, "0")}:00`;
+  });
   const f = rules.forecast;
   $("#forecast").textContent = f
     ? (f.day === "yesterday"

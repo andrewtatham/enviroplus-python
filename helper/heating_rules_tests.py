@@ -78,7 +78,10 @@ class AfternoonTestCase(unittest.TestCase):
             self.assertEqual(heating_rules.afternoon_targets(before[0], before[1], 23), after)
 
     def test_table_describes_it(self):
-        self.assertEqual(heating_rules.tables()["afternoon"]["on_below"], 22.5)
+        t = heating_rules.tables()
+        self.assertEqual(t["afternoon"]["on_below"], 22.5)
+        self.assertEqual([r["afternoon"] for r in t["by_high"]],
+                         [(23.0, 25.0), (22.5, 24.0), (22.5, 23.5), (22.5, 23.5), None])
 
 
 class TablesTestCase(unittest.TestCase):

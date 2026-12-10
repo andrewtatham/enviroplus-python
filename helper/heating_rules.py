@@ -101,6 +101,8 @@ def tables(forecast=None, today=None):
             _mark(by_low, low)
     for band in by_high:
         band["on_below"], band["off_above"] = band.pop("values")
+        band["afternoon"] = None if band["on_below"] is None else afternoon_targets(
+            band["on_below"], band["off_above"], AFTERNOON_FROM_HOUR)
     for band in by_low:
         band["minutes"], = band.pop("values")
     return {"by_high": by_high, "by_low": by_low, "forecast": used,
