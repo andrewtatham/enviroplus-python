@@ -197,6 +197,31 @@ class HeaterScenarioTestCase(unittest.TestCase):
         s._kasa.switch_off = unreachable
         self.assertFalse(s.stop_heating())
 
+    # ---- forecast retries ----
+
+    def test_forecast_retried_only_when_missing_for_today(self):
+        fetched = []
+        orig = sched.weather_helper.get_today_forecast
+        self.addCleanup(setattr, sched.weather_helper, 'get_today_forecast', orig)
+        sched.weather_helper.get_today_forecast = lambda: fetched.append(1) or forecast(11.3, 3.3, self.TODAY)
+        orig_date = sched.datetime
+        self.addCleanup(setattr, sched, 'datetime', orig_date)
+
+        class Today(datetime.date):
+            @classmethod
+            def today(cls):
+                return HeaterScenarioTestCase.TODAY
+
+        fake = FakeDatetimeModule(self.FRI_0930)
+        fake.date = Today
+        sched.datetime = fake
+        s = self.make(forecast(10.0, 2.0, datetime.date(2026, 11, 12)))   # yesterday's
+        s._retry_weather_forecast()
+        self.assertEqual(len(fetched), 1)
+        self.assertEqual(s._today_forecast['high_c'], 11.3)
+        s._retry_weather_forecast()                   # now current: no fetch
+        self.assertEqual(len(fetched), 1)
+
     # ---- status message ----
 
     def status(self, s):

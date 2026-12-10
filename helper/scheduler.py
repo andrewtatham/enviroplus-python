@@ -42,6 +42,8 @@ every_minute = CronTrigger(minute="*")
 every_thirty_seconds = CronTrigger(second="*/30")
 every_fifteen_seconds = CronTrigger(second="*/15")
 every_six_hours = CronTrigger(hour="*/6", minute=0)
+# Retries while there is no forecast for today, off the six-hourly fetch times
+forecast_retry_trigger = CronTrigger(minute="7-59/15")
 
 heater_trigger = every_minute
 
@@ -119,6 +121,7 @@ class MyScheduler:
         self._scheduler.add_job(func=self._get_sunset_sunrise)
         self._scheduler.add_job(func=self._update_weather_forecast)
         self._scheduler.add_job(func=self._update_weather_forecast, trigger=every_six_hours)
+        self._scheduler.add_job(func=self._retry_weather_forecast, trigger=forecast_retry_trigger)
 
         self._scheduler.add_job(self._manage_heater)
         self._scheduler.add_job(self._manage_lights)
@@ -134,6 +137,13 @@ class MyScheduler:
             logging.info('forecast: {}'.format(forecast))
         else:
             logging.warning('Unable to update weather forecast')
+
+    def _retry_weather_forecast(self):
+        """Fetch again if there is no forecast for today, e.g. when the weather
+        service was down at the last six-hourly fetch."""
+        if heating_rules.plan_for(self._today_forecast, datetime.date.today()) is None:
+            logging.info('No forecast for today yet, trying again')
+            self._update_weather_forecast()
 
     def start(self):
         self._scheduler.print_jobs()
