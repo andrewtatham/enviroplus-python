@@ -91,6 +91,22 @@ class Handler(BaseHTTPRequestHandler):
         logging.info('web: timed session set to {} hours'.format(hours))
         self._send(200, self._state())
 
+    def _block(self, data):
+        """{"hours": n} keeps the heater off for n hours; {"hours": 0} ends that."""
+        heating = self.server.heating
+        if heating is None:
+            return self._send(503, {'error': 'Not available'})
+        hours = data.get('hours')
+        try:
+            if hours == 0 and hours is not False:
+                heating.stop_block()
+            else:
+                heating.start_block(hours)
+        except ValueError as exc:
+            return self._send(400, {'error': str(exc)})
+        logging.info('web: heater block set to {} hours'.format(hours))
+        self._send(200, self._state())
+
     def do_POST(self):
         # Requiring a JSON content type stops other websites posting forms here.
         if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
@@ -110,6 +126,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._power(data)
         if path == '/api/session':
             return self._session(data)
+        if path == '/api/block':
+            return self._block(data)
         try:
             if path == '/api/add':
                 holiday = holiday_store.add(data.get('from'), data.get('to'), data.get('note'))
@@ -133,7 +151,7 @@ def start(port=8080, heating=None):
     because heater control matters more than the web page.
 
     heating is the MyScheduler (stop_heating, resume_heating, start_session,
-    stop_session, session_status, heater_status, today_forecast); without it the
+    stop_session, start_block, stop_block, session_status, heater_status, today_forecast); without it the
     session, restart and shut down requests are refused."""
     try:
         server = ThreadingHTTPServer(('0.0.0.0', port), Handler)

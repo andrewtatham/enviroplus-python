@@ -27,5 +27,7 @@ history.json
 history.json.tmp
 timed_session.json
 timed_session.json.tmp
+heater_block.json
+heater_block.json.tmp
 forecast.json
 forecast.json.tmp

@@ -31,7 +31,8 @@
   #status small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; font-weight: 400; }
   #status.stale small { color: var(--err); }
   #session.active { border-color: var(--accent); }
-  #sessionText { margin: 0 0 10px; }
+  #block.active { border-color: var(--err); }
+  #sessionText, #blockText { margin: 0 0 10px; }
   .session { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   button, input, select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
                   border-radius: 9px; padding: 8px 12px; min-width: 0; }
@@ -88,6 +89,18 @@
         <select id="hours" aria-label="Number of hours"></select>
         <button type="button" id="startSession" class="primary"></button>
         <button type="button" id="stopSession">Stop</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="blockBlock" hidden>
+    <h2>Keep heater off</h2>
+    <div id="block" class="card">
+      <p id="blockText" role="status"></p>
+      <div class="session">
+        <select id="blockHours" aria-label="Number of hours to keep the heater off"></select>
+        <button type="button" id="startBlock" class="primary"></button>
+        <button type="button" id="stopBlock">Allow heating</button>
       </div>
     </div>
   </div>
@@ -263,6 +276,7 @@ function renderStatus() {
 function renderSession() {
   const session = state.session;
   $("#sessionBlock").hidden = !session;
+  $("#blockBlock").hidden = true;
   if (!session) return;
   const active = session.until !== null;
   const target = session.on_below === null ? "" : ` The heater comes on below ${session.on_below} °C.`;
@@ -272,6 +286,15 @@ function renderSession() {
     : "Heat for a set time, whatever the schedule says.") + target;
   $("#startSession").textContent = active ? "Restart timer" : "Start heating";
   $("#stopSession").hidden = !active;
+
+  $("#blockBlock").hidden = false;
+  const blocked = session.block_until !== null;
+  $("#block").classList.toggle("active", blocked);
+  $("#blockText").textContent = blocked
+    ? `The heater is kept off until ${clock(session.block_until)}.`
+    : "Keep the heater off for a set time, whatever the schedule says. Starting a manual session ends this.";
+  $("#startBlock").textContent = blocked ? "Restart timer" : "Keep off";
+  $("#stopBlock").hidden = !blocked;
 }
 
 async function send(path, body) {
@@ -306,6 +329,10 @@ for (let h = 1; h <= 12; h++) $("#hours").add(new Option(h === 1 ? "1 hour" : `$
 $("#hours").value = 2;
 $("#startSession").onclick = () => send("/api/session", { hours: Number($("#hours").value) });
 $("#stopSession").onclick = () => send("/api/session", { hours: 0 });
+for (let h = 1; h <= 24; h++) $("#blockHours").add(new Option(h === 1 ? "1 hour" : `${h} hours`, h));
+$("#blockHours").value = 4;
+$("#startBlock").onclick = () => send("/api/block", { hours: Number($("#blockHours").value) });
+$("#stopBlock").onclick = () => send("/api/block", { hours: 0 });
 $("#from").onchange = () => { $("#to").min = $("#from").value; };
 $("#form").onreset = () => { $("#to").min = ""; };
 

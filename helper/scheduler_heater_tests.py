@@ -76,6 +76,9 @@ class HeaterScenarioTestCase(unittest.TestCase):
         self._orig_save = sched.session_store.save
         self.saved_sessions = []
         sched.session_store.save = self.saved_sessions.append
+        self._orig_save_block = sched.session_store.save_block
+        self.saved_blocks = []
+        sched.session_store.save_block = self.saved_blocks.append
         self._orig_forecast_write = sched.json_file.write
         sched.json_file.write = lambda path, data: None
 
@@ -84,6 +87,7 @@ class HeaterScenarioTestCase(unittest.TestCase):
         sched.get_is_bank_holiday = self._orig_bh
         sched.holiday_store.is_holiday = self._orig_holiday
         sched.session_store.save = self._orig_save
+        sched.session_store.save_block = self._orig_save_block
         sched.json_file.write = self._orig_forecast_write
 
     def make(self, fc, heater_on=False, on_for=0):
@@ -408,6 +412,53 @@ class HeaterScenarioTestCase(unittest.TestCase):
         for hours in (0, -1, 13, None, "2", True, float("nan")):
             with self.assertRaises(ValueError):
                 s.start_session(hours)
+
+    # ---- keeping the heater off ----
+
+    def blocked(self, hours, now, **kwargs):
+        s = self.make(forecast(5.6, -1.9, now.date()), **kwargs)
+        sched.datetime = FakeDatetimeModule(now)
+        s.start_block(hours)
+        return s
+
+    def test_block_keeps_heater_off_in_work_hours_then_lets_go(self):
+        s = self.blocked(2, self.FRI_0930 - datetime.timedelta(minutes=1), heater_on=True)
+        self.assertEqual(self.tick(s, self.FRI_0930, 18.0), ["off"])
+        self.assertEqual(self.status(s), 'Heater off: kept off until 11:29.')
+        self.assertEqual(s.session_status()['block_until'], int(datetime.datetime(2026, 11, 13, 11, 29).timestamp()))
+        self.assertEqual(self.tick(s, datetime.datetime(2026, 11, 13, 11, 28), 18.0), ["off"])
+        self.assertEqual(self.tick(s, datetime.datetime(2026, 11, 13, 11, 29), 18.0), ["on"])
+        self.assertIsNone(s.session_status()['block_until'])
+        self.assertEqual(self.saved_blocks, [datetime.datetime(2026, 11, 13, 11, 29), None])
+
+    def test_block_switches_off_a_heater_turned_on_by_hand(self):
+        s = self.blocked(3, self.sat(10), heater_on=True)
+        self.assertEqual(self.tick(s, self.sat(10, 1), 18.0), ["off"])
+        self.assertIsNone(s._manual_started)
+
+    def test_block_and_timed_session_replace_each_other(self):
+        s = self.timed(3)
+        s.start_block(2)
+        self.assertIsNone(s.session_status()['until'])
+        self.assertEqual(self.tick(s, self.sat(10, 1), 18.0), ["off"])
+        s.start_session(1)
+        self.assertIsNone(s.session_status()['block_until'])
+        s.heater_off_for = 5
+        self.assertEqual(self.tick(s, self.sat(10, 5), 18.0), ["on"])
+
+    def test_stopping_a_block_lets_the_schedule_heat(self):
+        s = self.blocked(3, self.FRI_0930)
+        self.tick(s, self.FRI_0930, 18.0)
+        s.stop_block()
+        self.assertIn('Heating allowed', self.status(s))
+        s.heater_off_for = 5
+        self.assertEqual(self.tick(s, self.FRI_0930 + datetime.timedelta(minutes=1), 18.0), ["on"])
+
+    def test_block_rejects_bad_hours(self):
+        s = self.make(None)
+        for hours in (0, -1, 25, None, "2", True, float("nan")):
+            with self.assertRaises(ValueError):
+                s.start_block(hours)
 
     # ---- manual sessions (heater switched on by hand outside the heating window) ----
 

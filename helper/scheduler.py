@@ -58,6 +58,10 @@ MANUAL_SESSION_MAX = datetime.timedelta(hours=2)
 # A "timed session" is asked for in the web UI, for a chosen number of hours
 TIMED_SESSION_MAX_HOURS = 12
 
+# A "block" keeps the heater off for a chosen number of hours, whatever the
+# schedule says, e.g. while nobody is in. It replaces a timed session.
+BLOCK_MAX_HOURS = 24
+
 # The web UI warns if the last heater check is older than this
 STATUS_STALE_AFTER = datetime.timedelta(minutes=3)
 
@@ -67,6 +71,11 @@ ambient_trigger = CronTrigger(second=30)
 
 tz = pytz.timezone("Europe/London")
 is_linux = platform.platform().startswith('Linux')
+
+
+def _check_hours(hours, most):
+    if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 < hours <= most:
+        raise ValueError('Choose up to {} hours'.format(most))
 
 
 def _get_cron_trigger_for_datetime(dt):
@@ -89,6 +98,8 @@ class MyScheduler:
     _timed_stopped = False      # True when it has been stopped but the heater not yet dealt with
     _timed_expect_on = False    # True while the session believes the heater is on
     _timed_off_ticks = 0        # minutes running that it has unexpectedly been off
+
+    _block_until = None         # when the heater block ends, else None
     _on_below = None            # the latest target, for the web UI
 
     # What the web UI says is happening (see heater_status)
@@ -110,6 +121,8 @@ class MyScheduler:
         self._today_forecast = saved if isinstance(saved, dict) else None
         self._timed_until = session_store.load(
             datetime.datetime.now(), datetime.timedelta(hours=TIMED_SESSION_MAX_HOURS))
+        self._block_until = session_store.load_block(
+            datetime.datetime.now(), datetime.timedelta(hours=BLOCK_MAX_HOURS))
         self._init()
 
         self.heater_on_for = 0
@@ -189,10 +202,9 @@ class MyScheduler:
     def start_session(self, hours):
         """Heat for the given number of hours from now, replacing any timed
         session already running. Takes effect at the next heater check."""
-        if isinstance(hours, bool) or not isinstance(hours, (int, float)) \
-                or not 0 < hours <= TIMED_SESSION_MAX_HOURS:
-            raise ValueError('Choose up to {} hours'.format(TIMED_SESSION_MAX_HOURS))
+        _check_hours(hours, TIMED_SESSION_MAX_HOURS)
         with self._heater_lock:
+            self._end_block('manual session started')
             self._timed_until = datetime.datetime.now() + datetime.timedelta(hours=hours)
             self._timed_stopped = False
             self._timed_expect_on = False
@@ -208,16 +220,41 @@ class MyScheduler:
                 self._end_timed_session('stopped')
                 self._set_status(None, 'Stopping the manual session. The heater updates within a minute.')
 
+    def start_block(self, hours):
+        """Keep the heater off for the given number of hours from now, ending any
+        timed session. Takes effect at the next heater check."""
+        _check_hours(hours, BLOCK_MAX_HOURS)
+        with self._heater_lock:
+            if self._timed_until is not None:
+                self._end_timed_session('heater kept off')
+            self._block_until = datetime.datetime.now() + datetime.timedelta(hours=hours)
+            session_store.save_block(self._block_until)
+            self._set_status(None, 'Keeping the heater off. The heater updates within a minute.')
+            logging.info('Heater kept off until {}'.format(self._block_until))
+
+    def stop_block(self):
+        with self._heater_lock:
+            if self._block_until is not None:
+                self._end_block('stopped')
+                self._set_status(None, 'Heating allowed again. The heater updates within a minute.')
+
+    def _end_block(self, reason):
+        if self._block_until is not None:
+            logging.info('Heater block ended: {}'.format(reason))
+            self._block_until = None
+            session_store.save_block(None)
+
     def today_forecast(self):
         """The latest forecast (it may be out of date), or None."""
         return self._today_forecast
 
     def session_status(self):
         """For the web UI. Does not wait for a heater check in progress."""
-        until = self._timed_until
-        if until is not None and until <= datetime.datetime.now():
-            until = None
-        return {'until': None if until is None else int(until.timestamp()),
+        now = datetime.datetime.now()
+
+        def ahead(until):
+            return None if until is None or until <= now else int(until.timestamp())
+        return {'until': ahead(self._timed_until), 'block_until': ahead(self._block_until),
                 'on_below': self._on_below}
 
     def _set_status(self, on, text):
@@ -370,26 +407,35 @@ class MyScheduler:
         logging.info('forecast allows heat: {}'.format(forecast_allows_heat))
 
         self._on_below = on_below
-        timed_active, timed_force_off = self._update_timed_session(now, is_on, heating_window)
-        if timed_active or timed_force_off:
-            # The timed session replaces any session started by hand.
-            self._end_manual_session('timed session')
-            manual_active, manual_force_off = False, False
+        if self._block_until is not None and now >= self._block_until:
+            self._end_block('time is up')
+        blocked = self._block_until is not None
+        timed_active, timed_force_off = False, False
+        manual_active, manual_force_off = False, False
+        if blocked:
+            # Nothing else gets a say while the heater is kept off.
+            self._end_manual_session('heater kept off')
         else:
-            manual_active, manual_force_off = self._update_manual_session(
-                now, is_on, heating_window, temperature, off_above)
+            timed_active, timed_force_off = self._update_timed_session(now, is_on, heating_window)
+            if timed_active or timed_force_off:
+                # The timed session replaces any session started by hand.
+                self._end_manual_session('timed session')
+            else:
+                manual_active, manual_force_off = self._update_manual_session(
+                    now, is_on, heating_window, temperature, off_above)
 
         # A holiday added while the scheduler's own run is on stops that run.
         holiday_stop = on_holiday and is_on and self._scheduler_on \
             and not manual_active and not timed_active
 
         # In either kind of session the user asked for heat, so the forecast gate does not apply.
-        controlling = heating_window or manual_active or timed_active
-        cooler_thx = temperature > off_above \
+        controlling = (heating_window or manual_active or timed_active) and not blocked
+        cooler_thx = blocked or temperature > off_above \
             or (controlling and self.heater_on_for > duty_cycle) \
             or manual_force_off or timed_force_off or holiday_stop
-        warmer_plz = (heating_window and temperature < on_below and forecast_allows_heat) \
-            or ((manual_active or timed_active) and temperature < on_below)
+        warmer_plz = not blocked and (
+            (heating_window and temperature < on_below and forecast_allows_heat)
+            or ((manual_active or timed_active) and temperature < on_below))
         # Wait a minute before overriding what may be someone switching the heater off.
         if timed_active and self._timed_off_ticks:
             warmer_plz = False
@@ -439,6 +485,7 @@ class MyScheduler:
             day_off = None
         self._set_status(None if plug_missing else heater_on, heater_status.describe(
             heater_on, temperature, on_below, off_above,
+            blocked_until=self._block_until,
             timed_until=self._timed_until if timed_active else None,
             manual_until=self._manual_started + MANUAL_SESSION_MAX if manual_active else None,
             scheduled='preheat' if in_preheat else 'work' if in_work_hours else None,

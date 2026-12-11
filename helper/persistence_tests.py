@@ -16,6 +16,8 @@ class TempFilesTestCase(unittest.TestCase):
         for module in (history, session_store):
             self.addCleanup(setattr, module, 'PATH', module.PATH)
             module.PATH = os.path.join(directory.name, module.__name__ + '.json')
+        self.addCleanup(setattr, session_store, 'BLOCK_PATH', session_store.BLOCK_PATH)
+        session_store.BLOCK_PATH = os.path.join(directory.name, 'block.json')
         history.clear()
         self.addCleanup(history.clear)
 
@@ -71,6 +73,14 @@ class SessionStoreTestCase(TempFilesTestCase):
                       self.NOW + datetime.timedelta(days=2)):
             session_store.save(until)
             self.assertIsNone(session_store.load(self.NOW, self.MAX))
+
+    def test_block_is_kept_separately(self):
+        until = self.NOW + datetime.timedelta(hours=20)
+        session_store.save_block(until)
+        self.assertEqual(session_store.load_block(self.NOW, datetime.timedelta(hours=24)), until)
+        self.assertIsNone(session_store.load(self.NOW, self.MAX))
+        session_store.save_block(None)
+        self.assertIsNone(session_store.load_block(self.NOW, datetime.timedelta(hours=24)))
 
     def test_missing_or_damaged_file(self):
         self.assertIsNone(session_store.load(self.NOW, self.MAX))
